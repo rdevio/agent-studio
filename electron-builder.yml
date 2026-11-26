@@ -1,0 +1,26 @@
+appId: com.sharifi.agent-studio
+productName: Agent Studio
+directories:
+  output: dist
+files:
+  - out/**/*
+extraResources:
+  - from: resources/icon.png
+    to: icon.png
+mac:
+  icon: resources/icon.png
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+win:
+  icon: resources/icon.png
+  target:
+    - nsis
+    - portable
+linux:
+  icon: resources/icon.png
+  target:
+    - AppImage
+    - deb
+  category: Development
