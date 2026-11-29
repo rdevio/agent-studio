@@ -9,6 +9,8 @@ extraResources:
     to: icon.png
 mac:
   icon: resources/icon.png
+  identity: null
+  gatekeeperAssess: false
   category: public.app-category.developer-tools
   target:
     - dmg

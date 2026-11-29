@@ -1,7 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import fs from 'fs/promises';
 import path from 'path';
-import type { CanonicalAgent, StudioConfig, WorkspaceState } from '@shared/types';
+import type {
+  AgentSpecification,
+  AgentTeam,
+  CanonicalAgent,
+  StudioConfig,
+  WorkspaceState,
+} from '@shared/types';
 import {
   attachDocFile,
   attachSkillPath,
@@ -19,6 +25,14 @@ import {
 import { getGitStatus, gitCommitAndPush, gitPull, initOrCloneRepo } from '@core/git';
 import { expandHome } from '@core/paths';
 import { previewAllPlatforms, syncAllPlatforms } from '@core/adapters/registry';
+import { analyzePlatformCompatibility } from '@core/adapters/compatibility';
+import { AGENT_TEMPLATES } from '@core/templates/library';
+import { TEAM_BLUEPRINTS } from '@core/teams/blueprints';
+import { compileAgentSpec } from '@core/compiler/agentCompiler';
+import { validateAgentSpec, validateRawAgent } from '@core/validation/agentValidator';
+import { validateTeamAndWorkflow } from '@core/validation/workflowValidator';
+import { deleteAgentSpec, listAgentSpecs, saveAgentSpec } from '@core/specifications/specStore';
+import { deleteTeam, listTeams, saveTeam } from '@core/teams/teamStore';
 
 function getSettingsPath(): string {
   return path.join(app.getPath('userData'), 'studio-app-state.json');
@@ -40,14 +54,30 @@ async function writeLastRepoPath(repoPath: string): Promise<void> {
 }
 
 async function buildWorkspaceState(repoPath: string): Promise<WorkspaceState> {
-  const [git, config, agents, skills, docs] = await Promise.all([
+  const [git, config, agents, specs, teams, skills, docs] = await Promise.all([
     getGitStatus(repoPath),
     loadStudioConfig(repoPath),
+    listCanonicalAgents(repoPath),
+    listAgentSpecs(repoPath),
+    listTeams(repoPath),
+    listSkills(repoPath),
+    listDocs(repoPath),
+  ]);
+  return { repoPath, git, config, agents, specs, teams, skills, docs };
+}
+
+async function buildValidationCtx(repoPath: string, isNew?: boolean) {
+  const [agents, skills, docs] = await Promise.all([
     listCanonicalAgents(repoPath),
     listSkills(repoPath),
     listDocs(repoPath),
   ]);
-  return { repoPath, git, config, agents, skills, docs };
+  return {
+    existingAgentIds: agents.map((a) => a.id),
+    availableSkills: skills.map((s) => s.name),
+    availableDocs: docs.map((d) => d.relativePath),
+    isNew,
+  };
 }
 
 function registerIpcHandlers(): void {
@@ -81,14 +111,100 @@ function registerIpcHandlers(): void {
     return buildWorkspaceState(repoPath);
   });
 
+  ipcMain.handle('studio:getTemplates', () => AGENT_TEMPLATES);
+  ipcMain.handle('studio:getBlueprints', () => TEAM_BLUEPRINTS);
+
+  ipcMain.handle(
+    'studio:validateAgentSpec',
+    async (_e, repoPath: string, spec: AgentSpecification, isNew?: boolean) => {
+      const ctx = await buildValidationCtx(repoPath, isNew);
+      return validateAgentSpec(spec, ctx);
+    },
+  );
+
+  ipcMain.handle('studio:validateRawAgent', async (_e, repoPath: string, agent: CanonicalAgent) => {
+    const ctx = await buildValidationCtx(repoPath, false);
+    return validateRawAgent(agent, ctx);
+  });
+
+  ipcMain.handle('studio:compileAgentSpec', (_e, spec: AgentSpecification) =>
+    compileAgentSpec(spec),
+  );
+
+  /**
+   * Side-effect-free preview: compiles draft in memory and runs platform adapters' preview()
+   * without writing any files to disk.
+   */
+  ipcMain.handle(
+    'studio:previewAgentDraft',
+    async (
+      _e,
+      repoPath: string,
+      payload: { spec?: AgentSpecification; rawAgent?: CanonicalAgent },
+    ) => {
+      const [config, existingAgents] = await Promise.all([
+        loadStudioConfig(repoPath),
+        listCanonicalAgents(repoPath),
+      ]);
+      const compiled = payload.spec
+        ? compileAgentSpec(payload.spec)
+        : (payload.rawAgent as CanonicalAgent);
+      const merged = [
+        ...existingAgents.filter((a) => a.id !== compiled.id),
+        compiled,
+      ].sort((a, b) => a.id.localeCompare(b.id));
+      const previews = previewAllPlatforms(repoPath, config, merged);
+      return { compiled, previews };
+    },
+  );
+
+  ipcMain.handle(
+    'studio:analyzeCompatibility',
+    async (_e, repoPath: string, agent: CanonicalAgent, spec?: AgentSpecification) => {
+      const config = await loadStudioConfig(repoPath);
+      return analyzePlatformCompatibility(config, agent, spec);
+    },
+  );
+
   ipcMain.handle('studio:saveAgent', async (_e, repoPath: string, agent: CanonicalAgent) => {
     await saveCanonicalAgent(repoPath, agent);
     return buildWorkspaceState(repoPath);
   });
 
-  ipcMain.handle('studio:deleteAgent', async (_e, repoPath: string, agentId: string) => {
-    await deleteCanonicalAgent(repoPath, agentId);
+  ipcMain.handle('studio:saveAgentSpec', async (_e, repoPath: string, spec: AgentSpecification) => {
+    const savedSpec = await saveAgentSpec(repoPath, spec);
+    const compiled = compileAgentSpec(savedSpec);
+    await saveCanonicalAgent(repoPath, compiled);
     return buildWorkspaceState(repoPath);
+  });
+
+  ipcMain.handle('studio:convertSpecToRaw', async (_e, repoPath: string, agentId: string) => {
+    await deleteAgentSpec(repoPath, agentId);
+    return buildWorkspaceState(repoPath);
+  });
+
+  ipcMain.handle('studio:deleteAgent', async (_e, repoPath: string, agentId: string) => {
+    await Promise.all([deleteCanonicalAgent(repoPath, agentId), deleteAgentSpec(repoPath, agentId)]);
+    return buildWorkspaceState(repoPath);
+  });
+
+  ipcMain.handle('studio:saveTeam', async (_e, repoPath: string, team: AgentTeam) => {
+    await saveTeam(repoPath, team);
+    return buildWorkspaceState(repoPath);
+  });
+
+  ipcMain.handle('studio:deleteTeam', async (_e, repoPath: string, teamId: string) => {
+    await deleteTeam(repoPath, teamId);
+    return buildWorkspaceState(repoPath);
+  });
+
+  ipcMain.handle('studio:validateTeam', async (_e, repoPath: string, team: AgentTeam) => {
+    const [ctx, specs] = await Promise.all([
+      buildValidationCtx(repoPath, false),
+      listAgentSpecs(repoPath),
+    ]);
+    const specsById = Object.fromEntries(specs.map((s) => [s.identity.id, s]));
+    return validateTeamAndWorkflow(team, { ...ctx, specsById });
   });
 
   ipcMain.handle('studio:attachSkillFolder', (_e, repoPath: string, sourceDir: string) =>
@@ -158,10 +274,10 @@ function resolveIconPath(): string {
 function createWindow(): void {
   const iconPath = resolveIconPath();
   const win = new BrowserWindow({
-    width: 1320,
-    height: 860,
-    minWidth: 1024,
-    minHeight: 680,
+    width: 1380,
+    height: 900,
+    minWidth: 1080,
+    minHeight: 700,
     title: 'Agent Studio',
     icon: iconPath,
     backgroundColor: '#020617',
