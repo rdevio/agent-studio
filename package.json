@@ -3,6 +3,9 @@
   "productName": "Agent Studio",
   "version": "0.1.0",
   "description": "Cross-platform local Agent Studio with Git-backed single source of truth for OpenCode, AntiGravity, Codex, and Claude Code",
+  "author": "Reza <rezasharify1993.rsmi@gmail.com>",
+  "homepage": "https://github.com/rdevio/agent-studio",
+  "repository": "https://github.com/rdevio/agent-studio.git",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -10,10 +13,10 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "dist:mac": "npm run build && electron-builder --mac",
-    "dist:win": "npm run build && electron-builder --win",
-    "dist:linux": "npm run build && electron-builder --linux",
-    "dist:all": "npm run build && electron-builder --mac --win --linux"
+    "dist:mac": "electron-vite build && electron-builder --mac --publish never",
+    "dist:win": "electron-vite build && electron-builder --win --publish never",
+    "dist:linux": "electron-vite build && electron-builder --linux --publish never",
+    "dist:all": "electron-vite build && electron-builder --mac --win --linux --publish never"
   },
   "dependencies": {
     "js-yaml": "^4.1.0",
