@@ -1,0 +1,57 @@
+name: Build Cross-Platform Releases
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: |
+          bun install
+          bun node_modules/electron/install.js
+
+      - name: Run tests and typecheck
+        run: |
+          bun test
+          bun run typecheck
+
+      - name: Build macOS
+        if: matrix.os == 'macos-latest'
+        run: bun run dist:mac
+
+      - name: Build Windows
+        if: matrix.os == 'windows-latest'
+        run: bun run dist:win
+
+      - name: Build Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: bun run dist:linux
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-studio-${{ matrix.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.deb
+          if-no-files-found: ignore

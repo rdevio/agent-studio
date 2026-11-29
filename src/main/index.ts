@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import fs from 'fs/promises';
 import path from 'path';
 import type { CanonicalAgent, StudioConfig, WorkspaceState } from '@shared/types';
@@ -180,8 +180,42 @@ function createWindow(): void {
 }
 
 app.setName('Agent Studio');
+app.setAboutPanelOptions({
+  applicationName: 'Agent Studio',
+  applicationVersion: app.getVersion(),
+});
+
+function setupApplicationMenu(): void {
+  const isMac = process.platform === 'darwin';
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac
+      ? [
+          {
+            label: 'Agent Studio',
+            submenu: [
+              { role: 'about' as const },
+              { type: 'separator' as const },
+              { role: 'services' as const },
+              { type: 'separator' as const },
+              { role: 'hide' as const },
+              { role: 'hideOthers' as const },
+              { role: 'unhide' as const },
+              { type: 'separator' as const },
+              { role: 'quit' as const },
+            ],
+          },
+        ]
+      : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 app.whenReady().then(() => {
+  setupApplicationMenu();
   if (process.platform === 'darwin') {
     app.dock?.setIcon(resolveIconPath());
   }

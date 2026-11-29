@@ -70,6 +70,7 @@ export default function App() {
       const state = await window.studio.openRepo(targetPath, remote || undefined);
       setWorkspace(state);
       setRepoInput(state.repoPath);
+      setRemoteUrlInput(state.git.remoteUrl || state.config.repoUrl || '');
       if (state.agents.length > 0) {
         setSelectedId(state.agents[0].id);
         setDraft(state.agents[0]);
@@ -614,9 +615,17 @@ export default function App() {
                 />
                 Auto-push to remote
               </label>
-              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8 }}>
-                Branch: <code>{workspace.git.branch || 'N/A'}</code> • Changed:{' '}
-                {workspace.git.changedFiles.length}
+              <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8, wordBreak: 'break-all' }}>
+                <div>
+                  Remote:{' '}
+                  <code>
+                    {workspace.git.remoteUrl || workspace.config.repoUrl || 'Local only (no remote)'}
+                  </code>
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  Branch: <code>{workspace.git.branch || 'N/A'}</code> • Changed:{' '}
+                  {workspace.git.changedFiles.length}
+                </div>
               </div>
             </div>
           </aside>
